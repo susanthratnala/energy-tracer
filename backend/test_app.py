@@ -320,6 +320,23 @@ class WattWatchApiTests(unittest.TestCase):
         self.assertIn("precision", ev.json["wattwatch"])
         self.assertIn("recall", ev.json["statistical"])
 
+    def test_postgres_adapter_helpers(self):
+        import db as db_mod
+
+        self.assertTrue(db_mod.is_postgres_target("postgresql://user:pass@host:6543/postgres"))
+        self.assertTrue(db_mod.is_postgres_target("postgres://user:pass@host:5432/postgres"))
+        self.assertFalse(db_mod.is_postgres_target("backend/wattwatch.db"))
+        self.assertEqual(db_mod.storage_backend("postgresql://user:pass@host/db"), "postgres")
+        self.assertEqual(db_mod.storage_backend("backend/wattwatch.db"), "sqlite")
+        self.assertEqual(
+            db_mod.translate_sql("SELECT * FROM alerts WHERE id = ? AND building = ?", True),
+            "SELECT * FROM alerts WHERE id = %s AND building = %s",
+        )
+        self.assertEqual(
+            db_mod.translate_sql("SELECT * FROM alerts WHERE id = ?", False),
+            "SELECT * FROM alerts WHERE id = ?",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

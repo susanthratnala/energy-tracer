@@ -1,8 +1,21 @@
 # WattWatch Flask API (v2)
 
-An optional Flask + SQLite companion API for WattWatch. It uses only Python's standard-library `sqlite3` (no extra database server required) and preserves all stateless CSV endpoints for backwards compatibility.
+An optional Flask companion API for WattWatch. It connects to **Supabase / PostgreSQL** via `psycopg` when `SUPABASE_DB_URL` (or `DATABASE_URL`) is set, and falls back automatically to local stdlib `sqlite3` (`backend/wattwatch.db`) when unset.
 
 The browser frontend in `src/` continues to run standalone without this backend.
+
+## Supabase Setup (Optional — defaults to SQLite when unset)
+
+1. Copy `backend/.env.example` to `backend/.env`.
+2. In your Supabase project, open **Connect → Transaction pooler URI** and paste it into `SUPABASE_DB_URL` (never commit `backend/.env`).
+3. Install dependencies and start Flask:
+
+```powershell
+py -m pip install -r backend/requirements.txt
+py backend/app.py
+```
+
+`GET /api/health` will report `"storage": "postgres"` when connected to Supabase (or `"storage": "sqlite"` when using the local fallback). Tables are auto-created with `CREATE TABLE IF NOT EXISTS` on startup, or you can apply the schema via Lovable / Supabase SQL Editor.
 
 ## Run locally
 

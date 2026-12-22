@@ -22,6 +22,8 @@ dist-ssr
 
 # Optional Flask API
 backend/*.db
+backend/.env
+.env
 backend/__pycache__/
 *.pyc
 

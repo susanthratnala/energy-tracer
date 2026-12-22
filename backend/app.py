@@ -26,6 +26,13 @@ import demo_data
 from docs_ui import render_docs_html
 from openapi_spec import OPENAPI_SPEC
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).parent / ".env")
+except ImportError:
+    pass
+
 SAMPLE_CSV_FILE = Path(__file__).parent.parent / "public" / "wattwatch-mock-energy-data.csv"
 
 
@@ -182,7 +189,7 @@ def create_app(db_path: str | None = None) -> Flask:
                 "status": "ok",
                 "service": "wattwatch-flask-api",
                 "version": "2.0.0",
-                "storage": "sqlite",
+                "storage": db.storage_backend(flask_app.config["WATTWATCH_DB_PATH"]),
                 "hasDataset": dataset is not None,
             }
         )
@@ -272,7 +279,8 @@ def create_app(db_path: str | None = None) -> Flask:
             if reset_inspections:
                 conn.execute("DELETE FROM inspections")
                 conn.execute("DELETE FROM activity_logs")
-            cursor = conn.execute(
+            dataset_id = db.insert_returning_id(
+                conn,
                 """
                 INSERT INTO datasets (
                     file_name, source, total_rows, valid_rows, invalid_rows,
@@ -292,9 +300,11 @@ def create_app(db_path: str | None = None) -> Flask:
                     ts_ms,
                 ),
             )
-            dataset_id = cursor.lastrowid
             for building in result["buildings"]:
-                conn.execute("INSERT OR IGNORE INTO buildings (name, area_sqm) VALUES (?, NULL)", (building,))
+                conn.execute(
+                    "INSERT INTO buildings (name, area_sqm) VALUES (?, NULL) ON CONFLICT(name) DO NOTHING",
+                    (building,),
+                )
 
             conn.executemany(
                 """
@@ -402,7 +412,8 @@ def create_app(db_path: str | None = None) -> Flask:
                 ),
             )
             conn.execute("UPDATE buildings SET area_sqm = NULL")
-            cursor = conn.execute(
+            dataset_id = db.insert_returning_id(
+                conn,
                 """
                 INSERT INTO datasets (
                     file_name, source, total_rows, valid_rows, invalid_rows,
@@ -421,9 +432,11 @@ def create_app(db_path: str | None = None) -> Flask:
                     ts_ms,
                 ),
             )
-            dataset_id = cursor.lastrowid
             for building in result["buildings"]:
-                conn.execute("INSERT OR IGNORE INTO buildings (name, area_sqm) VALUES (?, NULL)", (building,))
+                conn.execute(
+                    "INSERT INTO buildings (name, area_sqm) VALUES (?, NULL) ON CONFLICT(name) DO NOTHING",
+                    (building,),
+                )
             conn.executemany(
                 """
                 INSERT INTO readings (
@@ -562,11 +575,11 @@ def create_app(db_path: str | None = None) -> Flask:
             existing = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
             if existing:
                 return api_error("An account with this email already exists.", 409)
-            cursor = conn.execute(
+            user_id = db.insert_returning_id(
+                conn,
                 "INSERT INTO users (email, name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
                 (email, name, role, db.hash_password(password), ts_ms),
             )
-            user_id = cursor.lastrowid
             token = db.create_session(conn, user_id, ts_ms)
             user_row = conn.execute(
                 "SELECT id, email, name, role, created_at FROM users WHERE id = ?", (user_id,)

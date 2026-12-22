@@ -82,51 +82,60 @@
   --color-chart-expected: var(--chart-expected);
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --shadow-card: 0 1px 2px oklch(0.24 0.06 262 / 5%), 0 4px 14px -6px oklch(0.24 0.06 262 / 10%);
+  --shadow-card:
+    inset 0 1px 0 oklch(1 0 0 / 78%),
+    0 10px 30px -14px oklch(0.28 0.055 55 / 16%),
+    0 2px 6px oklch(0.28 0.055 55 / 6%);
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.982 0.004 250);
-  --foreground: oklch(0.24 0.06 262);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.24 0.06 262);
-  --popover: var(--card);
-  --popover-foreground: var(--card-foreground);
-  --primary: oklch(0.508 0.118 165.6);
-  --primary-foreground: oklch(0.99 0.01 165);
-  --secondary: oklch(0.955 0.008 255);
-  --secondary-foreground: oklch(0.28 0.06 262);
-  --muted: oklch(0.962 0.006 255);
-  --muted-foreground: oklch(0.47 0.035 260);
-  --accent: oklch(0.955 0.03 165);
-  --accent-foreground: oklch(0.34 0.08 165);
-  --destructive: oklch(0.55 0.21 27);
-  --destructive-foreground: oklch(0.985 0.005 27);
-  --border: oklch(0.915 0.008 255);
-  --input: oklch(0.89 0.01 255);
-  --ring: oklch(0.6 0.12 165);
-  --success: oklch(0.508 0.118 165.6);
-  --warning: oklch(0.56 0.13 70);
-  --sev-critical: oklch(0.52 0.2 27);
-  --sev-high: oklch(0.56 0.17 45);
-  --sev-medium: oklch(0.55 0.125 78);
-  --sev-low: oklch(0.52 0.11 240);
-  --chart-actual: oklch(0.33 0.09 262);
-  --chart-expected: oklch(0.62 0.14 163);
-  --chart-1: oklch(0.33 0.09 262);
-  --chart-2: oklch(0.62 0.14 163);
-  --chart-3: oklch(0.72 0.15 75);
-  --chart-4: oklch(0.6 0.11 240);
-  --chart-5: oklch(0.58 0.2 27);
-  --sidebar: oklch(0.215 0.05 262);
-  --sidebar-foreground: oklch(0.9 0.015 255);
-  --sidebar-primary: oklch(0.7 0.15 162);
-  --sidebar-primary-foreground: oklch(0.18 0.04 262);
-  --sidebar-accent: oklch(0.29 0.055 262);
-  --sidebar-accent-foreground: oklch(0.98 0.005 255);
-  --sidebar-border: oklch(0.3 0.045 262);
-  --sidebar-ring: oklch(0.7 0.15 162);
+  --radius: 0.875rem;
+  /* Warm ivory canvas + deep roasted espresso ink paired with #F4D9A0 & #C8792C */
+  --background: oklch(0.972 0.016 84);
+  --foreground: oklch(0.22 0.03 55);
+  /* Translucent frosted glass surface for cards & panels */
+  --card: oklch(1 0 0 / 64%);
+  --card-foreground: oklch(0.22 0.03 55);
+  /* Slightly crisper glass for dropdowns, popovers & menus so text stays razor sharp */
+  --popover: oklch(0.995 0.008 85 / 88%);
+  --popover-foreground: oklch(0.22 0.03 55);
+  /* #C8792C (burnished copper) with deep espresso foreground (5.43:1 WCAG AA) */
+  --primary: oklch(0.649 0.132 60.4);
+  --primary-foreground: oklch(0.19 0.028 55);
+  --secondary: oklch(0.955 0.024 85 / 75%);
+  --secondary-foreground: oklch(0.26 0.035 55);
+  --muted: oklch(0.952 0.022 84 / 65%);
+  --muted-foreground: oklch(0.42 0.035 58);
+  /* Soft tint of #F4D9A0 (honey sand) for hovers, chips and active highlights */
+  --accent: oklch(0.92 0.058 85.4 / 72%);
+  --accent-foreground: oklch(0.32 0.072 58);
+  --destructive: oklch(0.53 0.21 25);
+  --destructive-foreground: oklch(0.985 0.005 25);
+  --border: oklch(0.84 0.04 78 / 48%);
+  --input: oklch(0.82 0.042 78 / 58%);
+  --ring: oklch(0.649 0.132 60.4);
+  --success: oklch(0.5 0.115 152);
+  --warning: oklch(0.57 0.14 68);
+  --sev-critical: oklch(0.51 0.2 25);
+  --sev-high: oklch(0.57 0.18 38);
+  --sev-medium: oklch(0.56 0.13 78);
+  --sev-low: oklch(0.51 0.105 240);
+  --chart-actual: oklch(0.29 0.045 55);
+  --chart-expected: oklch(0.649 0.132 60.4);
+  --chart-1: oklch(0.29 0.045 55);
+  --chart-2: oklch(0.649 0.132 60.4);
+  --chart-3: oklch(0.894 0.079 85.4);
+  --chart-4: oklch(0.51 0.105 240);
+  --chart-5: oklch(0.51 0.2 25);
+  /* Frosted deep espresso sidebar with exact #F4D9A0 highlights & logo mark */
+  --sidebar: oklch(0.2 0.032 52 / 86%);
+  --sidebar-foreground: oklch(0.92 0.028 82);
+  --sidebar-primary: oklch(0.894 0.079 85.4);
+  --sidebar-primary-foreground: oklch(0.19 0.028 55);
+  --sidebar-accent: oklch(0.32 0.045 55 / 72%);
+  --sidebar-accent-foreground: oklch(0.894 0.079 85.4);
+  --sidebar-border: oklch(0.894 0.079 85.4 / 16%);
+  --sidebar-ring: oklch(0.894 0.079 85.4);
 }
 
 
@@ -137,8 +146,54 @@
 
   body {
     background-color: var(--color-background);
+    /* Warm layered ambient orbs in #F4D9A0 and #C8792C behind the frosted glass UI */
+    background-image:
+      radial-gradient(60rem 44rem at 6% -6%, oklch(0.894 0.079 85.4 / 62%), transparent 62%),
+      radial-gradient(50rem 38rem at 94% 4%, oklch(0.649 0.132 60.4 / 30%), transparent 60%),
+      radial-gradient(48rem 36rem at 82% 96%, oklch(0.894 0.079 85.4 / 52%), transparent 62%),
+      radial-gradient(42rem 34rem at 18% 88%, oklch(0.649 0.132 60.4 / 18%), transparent 60%);
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
     font-feature-settings: "tnum";
+  }
+}
+
+@layer components {
+  /* Frosted glass refraction for all cards, panels, KPI tiles, overlays & navigation */
+  .bg-card,
+  [data-slot="card"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="select-content"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"] {
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    backdrop-filter: blur(18px) saturate(150%);
+  }
+
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"] {
+    background-color: oklch(0.992 0.012 85 / 86%);
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 85%),
+      0 24px 60px -20px oklch(0.22 0.04 52 / 28%);
+  }
+
+  [data-sidebar="sidebar"] {
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    backdrop-filter: blur(22px) saturate(155%);
+    box-shadow: inset -1px 0 0 oklch(0.894 0.079 85.4 / 14%);
+  }
+
+  .glass-topbar {
+    background-color: oklch(0.99 0.012 85 / 62%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+    box-shadow:
+      inset 0 -1px 0 oklch(1 0 0 / 55%),
+      0 6px 24px -16px oklch(0.25 0.05 55 / 22%);
   }
 }

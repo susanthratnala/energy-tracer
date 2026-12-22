@@ -268,7 +268,7 @@ function TopBar() {
       ? `Synced with Flask API at ${apiUrl}`
       : `Flask API unreachable at ${apiUrl} — using built-in mock data & localStorage`;
   return (
-    <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card/95 px-3 py-2.5 backdrop-blur-sm sm:px-5">
+    <header className="glass-topbar sticky top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2.5 sm:px-5">
       <SidebarTrigger aria-label="Toggle navigation" />
       <div className="order-3 flex w-full flex-wrap items-center gap-2 md:order-none md:w-auto">
         <Select value={state.building} onValueChange={setBuilding}>
@@ -359,8 +359,8 @@ function TopBar() {
 
 function BootScreen() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="flex items-center gap-3 text-sm text-muted-foreground">
+    <div className="flex min-h-screen items-center justify-center bg-transparent">
+      <div className="flex items-center gap-3 rounded-2xl border bg-card px-6 py-4 text-sm text-muted-foreground shadow-(--shadow-card)">
         <LogoMark className="size-9" />
         Loading WattWatch…
       </div>
@@ -373,7 +373,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!ww) return <BootScreen />;
   return (
     <SidebarProvider>
-      <div className="flex min-h-screen w-full bg-background">
+      <div className="flex min-h-screen w-full bg-transparent">
         <AppSidebar />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar />

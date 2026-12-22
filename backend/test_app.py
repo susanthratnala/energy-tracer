@@ -460,6 +460,15 @@ class WattWatchApiTests(unittest.TestCase):
             self.assertEqual(alert_q.status_code, 200)
             self.assertIn(alert_id, alert_q.json["reply"])
 
+    def test_cors_allows_vercel_and_local_origins(self):
+        vercel_preview = "https://energy-tracer-caf8-4gihrv2um-susanthratnala99-7017s-projects.vercel.app"
+        resp = self.client.get("/api/health", headers={"Origin": vercel_preview})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), vercel_preview)
+
+        blocked = self.client.get("/api/health", headers={"Origin": "https://evil.example.com"})
+        self.assertIsNone(blocked.headers.get("Access-Control-Allow-Origin"))
+
 
 if __name__ == "__main__":
     unittest.main()

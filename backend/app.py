@@ -16,6 +16,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
@@ -167,13 +168,28 @@ def create_app(db_path: str | None = None) -> Flask:
 
     @flask_app.after_request
     def cors(response):
-        allowed = os.getenv("CORS_ORIGINS", "http://127.0.0.1:8080,http://localhost:8080")
-        origin = request.headers.get("Origin")
-        if origin and origin in {item.strip() for item in allowed.split(",")}:
+        configured = [
+            item.strip().rstrip("/")
+            for item in os.getenv("CORS_ORIGINS", "").split(",")
+            if item.strip()
+        ]
+        default_patterns = [
+            "http://127.0.0.1:8080",
+            "http://localhost:8080",
+            "https://energy-tracer.vercel.app",
+            "https://energy-tracer-*.vercel.app",
+            "https://*.lovable.app",
+        ]
+        origin = (request.headers.get("Origin") or "").rstrip("/")
+        if origin and any(
+            pattern == "*" or fnmatch(origin, pattern)
+            for pattern in [*configured, *default_patterns]
+        ):
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Vary"] = "Origin"
         response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
+        response.headers["Access-Control-Max-Age"] = "600"
         return response
 
     @flask_app.errorhandler(413)

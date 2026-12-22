@@ -19,7 +19,7 @@ import type {
   ValidationSummary,
 } from "./types";
 
-const DEFAULT_API_BASE = "http://127.0.0.1:5000";
+const DEFAULT_API_BASE = "https://energy-tracer.onrender.com";
 const AUTH_TOKEN_KEY = "wattwatch:auth:token";
 
 export function getApiBaseUrl(): string {
@@ -273,7 +273,7 @@ export const api = {
     `${getApiBaseUrl()}/api/alerts/export.csv${qs(params)}`,
   inspectionsExportUrl: () => `${getApiBaseUrl()}/api/inspections/export.csv`,
 
-  async health(timeoutMs = 8000): Promise<HealthResponse> {
+  async health(timeoutMs = 25_000): Promise<HealthResponse> {
     return request<HealthResponse>("/api/health", { method: "GET" }, timeoutMs);
   },
 

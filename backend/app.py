@@ -215,7 +215,12 @@ def create_app(db_path: str | None = None) -> Flask:
 
     @flask_app.get("/api/openapi.json")
     def openapi():
-        return jsonify(OPENAPI_SPEC)
+        # Match the live request origin (respecting Render's HTTPS proxy header)
+        # so Swagger UI "Try it out" works on both localhost and Render.
+        proto = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
+        live_url = f"{proto}://{request.host}"
+        spec = {**OPENAPI_SPEC, "servers": [{"url": live_url, "description": "Current server"}]}
+        return jsonify(spec)
 
     @flask_app.get("/api/docs")
     def docs():

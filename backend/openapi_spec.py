@@ -62,7 +62,7 @@ OPENAPI_SPEC: dict[str, Any] = {
             "and `GET /api/recommendations`."
         ),
     },
-    "servers": [{"url": "http://127.0.0.1:5000", "description": "Local Flask dev server"}],
+    "servers": [{"url": "/", "description": "Current server"}],
     "tags": [
         {"name": "System", "description": "Service health and readiness."},
         {"name": "Auth", "description": "Session-based user registration, login, logout, and profile."},

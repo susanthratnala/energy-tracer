@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1529,6 +1530,208 @@ def create_app(db_path: str | None = None) -> Flask:
                 )
                 conn.commit()
         return jsonify(result)
+
+    @flask_app.post("/api/ai/chat")
+    def ai_chat():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return api_error("Send a JSON object with a message field.")
+        message = str(payload.get("message") or "").strip()
+        if not message:
+            return api_error("Please enter a question.")
+        if len(message) > ai_service.MAX_QUESTION_CHARS:
+            return api_error(f"Message must be {ai_service.MAX_QUESTION_CHARS} characters or fewer.")
+        history = payload.get("history") if isinstance(payload.get("history"), list) else []
+        building = str(payload.get("building") or "all")
+        range_key = str(payload.get("range") or "all")
+        if range_key not in analytics.RANGE_MS:
+            range_key = "all"
+
+        with get_conn() as conn:
+            dataset, readings, alerts, latest = load_stored_context(conn)
+            if not dataset:
+                return api_error("No dataset loaded yet. Upload a CSV on Data Management first.", 404)
+            settings = db.get_planning_settings(conn)
+            inspections = [
+                db.row_to_inspection(row)
+                for row in conn.execute("SELECT * FROM inspections ORDER BY updated_at DESC, id DESC")
+            ]
+
+        from_ms = analytics.range_start_ms(range_key, latest)
+        scoped_rows = analytics.filter_rows(readings, building, from_ms)
+        scoped_alerts = analytics.filter_rows(alerts, building, from_ms)
+        all_rows = readings
+        scope_kpis = analytics.compute_kpis(scoped_rows, scoped_alerts)
+        scope_total = float(scope_kpis["total"]) or 0.0
+
+        # Campus-wide per-building breakdown so comparison questions always work accurately.
+        b_totals: dict[str, float] = {}
+        b_alerts: dict[str, int] = {}
+        for r in all_rows:
+            b_totals[r["building"]] = b_totals.get(r["building"], 0.0) + float(r["kwh"])
+        for a in alerts:
+            b_alerts[a["building"]] = b_alerts.get(a["building"], 0) + 1
+        campus_total = sum(b_totals.values()) or 1.0
+        benchmarks = {
+            item["building"]: item
+            for item in analytics.benchmark_buildings(all_rows, settings["areas"])
+        }
+        buildings_summary = [
+            {
+                "name": name,
+                "kwh": analytics.round_to(kwh, 1),
+                "sharePct": analytics.round_to((kwh / campus_total) * 100, 1),
+                "alerts": b_alerts.get(name, 0),
+                "areaSqm": benchmarks.get(name, {}).get("area"),
+                "intensityKwhPerSqm": benchmarks.get(name, {}).get("intensity"),
+            }
+            for name, kwh in sorted(b_totals.items(), key=lambda pair: pair[1], reverse=True)
+        ]
+
+        profile = analytics.hourly_profile(scoped_rows)
+        peak_hours = [
+            {"label": h["label"], "avg": h["avg"]}
+            for h in sorted(profile, key=lambda item: item["avg"], reverse=True)[:3]
+            if h["avg"] > 0
+        ]
+
+        days = analytics.totals_by(scoped_rows, "daily")
+        wd = [d["actual"] for d in days if not analytics.is_weekend(d["t"])]
+        we = [d["actual"] for d in days if analytics.is_weekend(d["t"])]
+        wd_avg = analytics.round_to(sum(wd) / len(wd), 1) if wd else None
+        we_avg = analytics.round_to(sum(we) / len(we), 1) if we else None
+
+        points = analytics.forecast_demand(scoped_rows, 168)
+        daily_fc = analytics.daily_forecast(points)
+        week_fc = analytics.round_to(sum(p["kwh"] for p in daily_fc), 1)
+        month_kwh = (
+            analytics.round_to((sum(p["kwh"] for p in daily_fc) / len(daily_fc)) * 30, 1)
+            if daily_fc
+            else 0.0
+        )
+        bill = analytics.project_bill(month_kwh, settings["tariff"], settings["fixedCharge"])
+        carbon = analytics.carbon_impact(scope_total, settings["carbonFactor"])
+
+        sev_map = {item["severity"]: item["count"] for item in analytics.severity_counts(scoped_alerts)}
+        top_alerts = [
+            {
+                "id": a["id"],
+                "building": a["building"],
+                "timestamp": analytics.fmt_timestamp(a["t"]),
+                "actual": a["actual"],
+                "expected": a["expected"],
+                "deviation": a["deviation"],
+                "excess": a["excess"],
+                "severity": a["severity"],
+                "status": a["status"],
+                "night": a["night"],
+            }
+            for a in sorted(scoped_alerts, key=lambda item: item["deviation"], reverse=True)[:8]
+        ]
+
+        # Targeted lookup: specific alert ID (e.g. "WW-004")
+        matched_alert = None
+        alert_match = re.search(r"\b(WW-\d{3,})\b", message, re.IGNORECASE)
+        if alert_match:
+            target_id = alert_match.group(1).upper()
+            found = next((a for a in alerts if a["id"].upper() == target_id), None)
+            if found:
+                matched_alert = {
+                    "id": found["id"],
+                    "building": found["building"],
+                    "timestamp": analytics.fmt_timestamp(found["t"]),
+                    "actual": found["actual"],
+                    "expected": found["expected"],
+                    "deviation": found["deviation"],
+                    "excess": found["excess"],
+                    "severity": found["severity"],
+                    "status": found["status"],
+                    "occupancy": found["occupancy"],
+                    "method": found["method"],
+                    "explanation": found["explanation"],
+                }
+
+        # Targeted lookup: specific date (YYYY-MM-DD)
+        matched_date = None
+        date_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", message)
+        if date_match:
+            target_date = date_match.group(1)
+            day_rows = [
+                r for r in all_rows if analytics.dt_from_ms(r["t"]).strftime("%Y-%m-%d") == target_date
+            ]
+            day_alerts = [
+                a for a in alerts if analytics.dt_from_ms(a["t"]).strftime("%Y-%m-%d") == target_date
+            ]
+            if day_rows:
+                peak_row = max(day_rows, key=lambda r: r["kwh"])
+                matched_date = {
+                    "date": target_date,
+                    "readingsCount": len(day_rows),
+                    "totalKwh": analytics.round_to(sum(r["kwh"] for r in day_rows), 1),
+                    "peakKwh": peak_row["kwh"],
+                    "peakTime": analytics.fmt_timestamp(peak_row["t"]),
+                    "peakBuilding": peak_row["building"],
+                    "alertCount": len(day_alerts),
+                }
+
+        earliest = min((r["t"] for r in all_rows), default=0)
+        ds_summary = dataset["summary"]
+        temps = [float(r["temperature"]) for r in scoped_rows if r["temperature"] is not None]
+        occs = [float(r["occupancy"]) for r in scoped_rows if r["occupancy"] is not None]
+        active_inspections = [i for i in inspections if i["status"] in ("Open", "In Progress")]
+
+        fact_sheet: dict[str, Any] = {
+            "scopeLabel": f"{'All buildings' if building == 'all' else building} · {analytics.RANGE_LABEL.get(range_key, 'All data')}",
+            "dataset": {
+                "fileName": ds_summary["fileName"],
+                "dateRange": f"{analytics.fmt_timestamp(earliest)} to {analytics.fmt_timestamp(latest)}" if all_rows else "empty",
+                "valid": ds_summary["valid"],
+                "invalid": ds_summary["invalid"],
+                "duplicates": ds_summary["duplicates"],
+                "gaps": ds_summary["gaps"],
+            },
+            "scopeKpis": scope_kpis,
+            "severityCounts": sev_map,
+            "alertStatusCounts": {
+                st: sum(1 for a in scoped_alerts if a["status"] == st)
+                for st in analytics.ALERT_STATUSES
+            },
+            "buildings": buildings_summary,
+            "peakHours": peak_hours,
+            "weekdayAvgKwh": wd_avg,
+            "weekendAvgKwh": we_avg,
+            "avgTemperatureC": analytics.round_to(sum(temps) / len(temps), 1) if temps else None,
+            "avgOccupancy": round(sum(occs) / len(occs)) if occs else None,
+            "topAlerts": top_alerts,
+            "weekForecastKwh": week_fc,
+            "tariffPerKwh": settings["tariff"],
+            "bill": bill,
+            "carbon": {**carbon, "factor": settings["carbonFactor"]},
+            "inspections": {
+                "total": len(inspections),
+                "open": sum(1 for i in inspections if i["status"] == "Open"),
+                "inProgress": sum(1 for i in inspections if i["status"] == "In Progress"),
+                "resolved": sum(1 for i in inspections if i["status"] == "Resolved"),
+                "active": [
+                    {
+                        "id": i["id"],
+                        "title": i["title"],
+                        "building": i["building"],
+                        "assignedTo": i["assignedTo"],
+                        "dueDate": i["dueDate"],
+                        "status": i["status"],
+                    }
+                    for i in active_inspections[:5]
+                ],
+            },
+        }
+        if matched_alert:
+            fact_sheet["matchedAlert"] = matched_alert
+        if matched_date:
+            fact_sheet["matchedDate"] = matched_date
+
+        result = ai_service.answer_data_question(message, history, fact_sheet)
+        return jsonify({**result, "scope": fact_sheet["scopeLabel"]})
 
     @flask_app.get("/api/evaluation")
     def evaluation():

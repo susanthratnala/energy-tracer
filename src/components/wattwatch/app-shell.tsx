@@ -56,6 +56,7 @@ import { useWW, useWWOptional } from "@/lib/wattwatch/store";
 import { fmtShort } from "@/lib/wattwatch/time";
 import { useApiData } from "@/lib/wattwatch/use-api-data";
 import type { RangeKey } from "@/lib/wattwatch/types";
+import { ChatDrawer } from "./chat-drawer";
 import { LiveDemo } from "./live-demo";
 import { LogoMark } from "./logo";
 import { ResetDemoDialog } from "./reset-demo";
@@ -380,6 +381,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
       {ww.demoOpen ? <LiveDemo /> : null}
+      <ChatDrawer />
     </SidebarProvider>
   );
 }

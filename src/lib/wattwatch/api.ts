@@ -129,6 +129,21 @@ export interface AiSummaryResponse {
   fallbackReason?: string;
 }
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatResponse {
+  reply: string;
+  provider: "cloudflare-workers-ai" | "rule-based-fallback" | string;
+  model: string;
+  latencyMs: number;
+  scope: string;
+  suggestedFollowUps?: string[];
+  fallbackReason?: string;
+}
+
 export interface MlStatusResponse {
   available: boolean;
   sklearnVersion: string | null;
@@ -458,6 +473,19 @@ export const api = {
     return request<AiSummaryResponse>(
       `/api/ai/summary${qs({ building, range, refresh: refresh ? "true" : undefined })}`,
       { method: "GET" },
+      35_000,
+    );
+  },
+
+  async chat(params: {
+    message: string;
+    history: ChatMessage[];
+    building: string;
+    range: RangeKey;
+  }): Promise<ChatResponse> {
+    return request<ChatResponse>(
+      "/api/ai/chat",
+      { method: "POST", body: JSON.stringify(params) },
       35_000,
     );
   },

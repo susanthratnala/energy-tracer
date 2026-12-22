@@ -412,6 +412,54 @@ class WattWatchApiTests(unittest.TestCase):
             self.assertEqual(fb.json["provider"], "rule-based-fallback")
             self.assertIn("headline", fb.json)
 
+    def test_ai_chatbot_validation_lookup_and_fallback(self):
+        from unittest.mock import patch
+
+        # Empty message rejected
+        self.assertEqual(self.client.post("/api/ai/chat", json={"message": "   "}).status_code, 400)
+        # No dataset -> 404
+        self.assertEqual(self.client.post("/api/ai/chat", json={"message": "Total kWh?"}).status_code, 404)
+
+        self.assertEqual(self.client.post("/api/demo/reset").status_code, 200)
+        alert_id = self.client.get("/api/alerts").json["items"][0]["id"]
+
+        # Mocked Cloudflare Workers AI path
+        mock_reply = {
+            "reply": "Academic Block used the most energy in the selected period.",
+            "provider": "cloudflare-workers-ai",
+            "model": "@cf/meta/llama-3.1-8b-instruct-fast",
+            "latencyMs": 280,
+            "suggestedFollowUps": ["What time of day does demand peak?"],
+        }
+        with patch("ai_service.answer_data_question", return_value=mock_reply) as mock_fn:
+            resp = self.client.post(
+                "/api/ai/chat",
+                json={
+                    "message": f"Tell me about {alert_id} on 2026-12-01",
+                    "building": "all",
+                    "range": "all",
+                    "history": [{"role": "user", "content": "Hi"}],
+                },
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json["provider"], "cloudflare-workers-ai")
+            self.assertIn("scope", resp.json)
+            sent_context = mock_fn.call_args.args[2]
+            self.assertEqual(sent_context["matchedAlert"]["id"], alert_id)
+            self.assertEqual(sent_context["matchedDate"]["date"], "2026-12-01")
+            self.assertGreaterEqual(len(sent_context["buildings"]), 2)
+
+        # Fallback path answers accurately without calling Worker
+        with patch.dict("os.environ", {"CF_AI_URL": "", "CF_AI_KEY": ""}):
+            bldg = self.client.post("/api/ai/chat", json={"message": "Which building used the most energy?"})
+            self.assertEqual(bldg.status_code, 200)
+            self.assertEqual(bldg.json["provider"], "rule-based-fallback")
+            self.assertIn("kWh", bldg.json["reply"])
+
+            alert_q = self.client.post("/api/ai/chat", json={"message": f"Explain {alert_id}"})
+            self.assertEqual(alert_q.status_code, 200)
+            self.assertIn(alert_id, alert_q.json["reply"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -737,6 +737,32 @@ OPENAPI_SPEC: dict[str, Any] = {
                 },
             }
         },
+        "/api/ai/chat": {
+            "post": {
+                "tags": ["AI"],
+                "operationId": "chatWithData",
+                "summary": "Ask natural-language questions grounded in the active CSV/Supabase dataset fact sheet",
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {"$ref": "#/components/schemas/AiChatRequest"},
+                            "example": {
+                                "message": "Which building used the most energy?",
+                                "building": "all",
+                                "range": "all",
+                                "history": [],
+                            },
+                        }
+                    },
+                },
+                "responses": {
+                    "200": _json_response("Grounded chatbot reply.", "#/components/schemas/AiChatResponse"),
+                    "400": _err("Missing or too-long message."),
+                    "404": _err("No active dataset loaded."),
+                },
+            }
+        },
         "/api/evaluation": {
             "get": {
                 "tags": ["Utilities"],
@@ -1496,6 +1522,36 @@ OPENAPI_SPEC: dict[str, Any] = {
                     "recall": {"type": "number", "nullable": True},
                     "f1": {"type": "number", "nullable": True},
                     "fpr": {"type": "number", "nullable": True},
+                },
+            },
+            "AiChatMessage": {
+                "type": "object",
+                "required": ["role", "content"],
+                "properties": {
+                    "role": {"type": "string", "enum": ["user", "assistant"]},
+                    "content": {"type": "string"},
+                },
+            },
+            "AiChatRequest": {
+                "type": "object",
+                "required": ["message"],
+                "properties": {
+                    "message": {"type": "string", "maxLength": 600},
+                    "history": {"type": "array", "items": {"$ref": "#/components/schemas/AiChatMessage"}},
+                    "building": {"type": "string", "default": "all"},
+                    "range": {"type": "string", "enum": ["24h", "7d", "30d", "all"], "default": "all"},
+                },
+            },
+            "AiChatResponse": {
+                "type": "object",
+                "properties": {
+                    "reply": {"type": "string"},
+                    "provider": {"type": "string"},
+                    "model": {"type": "string"},
+                    "latencyMs": {"type": "integer"},
+                    "scope": {"type": "string"},
+                    "suggestedFollowUps": {"type": "array", "items": {"type": "string"}},
+                    "fallbackReason": {"type": "string"},
                 },
             },
             "EvaluationResponse": {

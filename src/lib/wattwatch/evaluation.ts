@@ -53,6 +53,8 @@ export interface EvaluationResult {
   thresholdValue: number;
   statistical: Metrics;
   wattwatch: Metrics;
+  isolationForest?: Metrics | null;
+  mlAvailable?: boolean;
 }
 
 /**

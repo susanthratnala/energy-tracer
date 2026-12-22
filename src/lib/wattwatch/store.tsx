@@ -211,6 +211,10 @@ export interface WWContext {
   latest: number;
   recommendations: Recommendation[];
   backendMode: BackendMode;
+  storageBackend: "postgres" | "sqlite" | null;
+  mlAvailable: boolean;
+  analysisMethod: "rule" | "isolation_forest";
+  setAnalysisMethod: (method: "rule" | "isolation_forest") => void;
   apiUrl: string;
   authUser: ApiUser | null;
   login: (email: string, password: string) => Promise<ApiUser>;
@@ -237,6 +241,9 @@ const Ctx = createContext<WWContext | null>(null);
 export function WWProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WWState | null>(null);
   const [backendMode, setBackendMode] = useState<BackendMode>("fallback");
+  const [storageBackend, setStorageBackend] = useState<"postgres" | "sqlite" | null>(null);
+  const [mlAvailable, setMlAvailable] = useState(false);
+  const [analysisMethod, setAnalysisMethod] = useState<"rule" | "isolation_forest">("rule");
   const [authUser, setAuthUser] = useState<ApiUser | null>(null);
   const [demoOpen, setDemoOpen] = useState(false);
   const ref = useRef<WWState | null>(null);
@@ -288,32 +295,43 @@ export function WWProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     async function bootstrap() {
+      let health;
       try {
-        const health = await api.health();
-        if (!active) return;
-        modeRef.current = "api";
-        setBackendMode("api");
-        if (!health.hasDataset) {
-          await seedDemoInApi(true);
-        } else {
-          await refreshFromApi();
-        }
-        if (getStoredToken()) {
-          api
-            .me()
-            .then((res) => {
-              if (active) setAuthUser(res.user);
-            })
-            .catch(() => {
-              setStoredToken(null);
-              if (active) setAuthUser(null);
-            });
-        }
+        health = await api.health();
       } catch {
         if (!active) return;
         modeRef.current = "fallback";
         setBackendMode("fallback");
         commit(loadStored() ?? demoState(true), true);
+        return;
+      }
+      if (!active) return;
+      modeRef.current = "api";
+      setBackendMode("api");
+      setStorageBackend(health.storage === "postgres" ? "postgres" : "sqlite");
+      setMlAvailable(Boolean(health.mlAvailable));
+      try {
+        if (!health.hasDataset) {
+          await seedDemoInApi(true);
+        } else {
+          await refreshFromApi();
+        }
+      } catch (err) {
+        if (!active) return;
+        notifyApiError("initial sync", err);
+        commit(loadStored() ?? demoState(true), false);
+      }
+      if (!active) return;
+      if (getStoredToken()) {
+        api
+          .me()
+          .then((res) => {
+            if (active) setAuthUser(res.user);
+          })
+          .catch(() => {
+            setStoredToken(null);
+            if (active) setAuthUser(null);
+          });
       }
     }
     void bootstrap();
@@ -321,7 +339,7 @@ export function WWProvider({ children }: { children: ReactNode }) {
       active = false;
       if (planningTimer.current !== null) window.clearTimeout(planningTimer.current);
     };
-  }, [commit, refreshFromApi, seedDemoInApi]);
+  }, [commit, refreshFromApi, seedDemoInApi, notifyApiError]);
 
   const current = useCallback((): WWState => {
     if (!ref.current) throw new Error("WattWatch state is not ready");
@@ -342,6 +360,10 @@ export function WWProvider({ children }: { children: ReactNode }) {
       latest,
       recommendations,
       backendMode,
+      storageBackend,
+      mlAvailable,
+      analysisMethod,
+      setAnalysisMethod,
       apiUrl: api.baseUrl(),
       authUser,
       login: async (email, password) => {
@@ -379,7 +401,7 @@ export function WWProvider({ children }: { children: ReactNode }) {
         });
         if (modeRef.current === "api") {
           void api
-            .runAnalysis()
+            .runAnalysis(analysisMethod)
             .then(() => refreshFromApi())
             .catch((err) => notifyApiError("analysis", err));
         }
@@ -549,7 +571,7 @@ export function WWProvider({ children }: { children: ReactNode }) {
         }
       },
     };
-  }, [state, analyzed, buildings, latest, recommendations, backendMode, authUser, demoOpen, commit, current, refreshFromApi, seedDemoInApi, notifyApiError]);
+  }, [state, analyzed, buildings, latest, recommendations, backendMode, storageBackend, mlAvailable, analysisMethod, authUser, demoOpen, commit, current, refreshFromApi, seedDemoInApi, notifyApiError]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

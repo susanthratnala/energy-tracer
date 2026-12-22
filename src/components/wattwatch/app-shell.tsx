@@ -101,7 +101,8 @@ function NavGroup({ label, items }: { label: string; items: typeof MAIN | typeof
 }
 
 function AppSidebar() {
-  const { backendMode } = useWW();
+  const { backendMode, storageBackend } = useWW();
+  const dbLabel = storageBackend === "postgres" ? "Supabase Postgres" : "SQLite";
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -126,7 +127,7 @@ function AppSidebar() {
           <dt className="text-sidebar-foreground/60">Status</dt>
           <dd className="flex items-center gap-1.5 text-sidebar-foreground">
             <span className={backendMode === "api" ? "size-1.5 rounded-full bg-success" : "size-1.5 rounded-full bg-sev-medium"} />
-            {backendMode === "api" ? "SQLite Connected" : "Offline Demo"}
+            {backendMode === "api" ? `${dbLabel} Connected` : "Offline Demo"}
           </dd>
         </dl>
       </SidebarFooter>
@@ -248,14 +249,19 @@ function AuthDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 }
 
 function TopBar() {
-  const { state, buildings, backendMode, apiUrl, authUser, logout, setBuilding, setRange, setDemoOpen } = useWW();
+  const { state, buildings, backendMode, storageBackend, apiUrl, authUser, logout, setBuilding, setRange, setDemoOpen } = useWW();
   const [resetOpen, setResetOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const badgeClass =
     backendMode === "api"
       ? "rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-success"
       : "rounded-full border border-sev-medium/30 bg-sev-medium/10 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-sev-medium";
-  const badgeLabel = backendMode === "api" ? "LIVE API · SQLITE" : "OFFLINE DEMO FALLBACK";
+  const badgeLabel =
+    backendMode === "api"
+      ? storageBackend === "postgres"
+        ? "LIVE API · SUPABASE"
+        : "LIVE API · SQLITE"
+      : "OFFLINE DEMO FALLBACK";
   const badgeTitle =
     backendMode === "api"
       ? `Synced with Flask API at ${apiUrl}`

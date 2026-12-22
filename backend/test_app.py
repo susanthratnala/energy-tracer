@@ -337,6 +337,81 @@ class WattWatchApiTests(unittest.TestCase):
             "SELECT * FROM alerts WHERE id = ?",
         )
 
+    def test_ml_isolation_forest_forecast_and_evaluation(self):
+        status = self.client.get("/api/ml/status")
+        self.assertEqual(status.status_code, 200)
+        self.assertTrue(status.json["available"])
+        self.assertEqual(len(status.json["models"]), 2)
+
+        # Seed full 30-day campus dataset so both ML models have rich history
+        self.assertEqual(self.client.post("/api/demo/reset").status_code, 200)
+
+        run_ml = self.client.post("/api/analysis/run?method=isolation_forest&contamination=0.04")
+        self.assertEqual(run_ml.status_code, 200)
+        self.assertGreaterEqual(run_ml.json["alertCount"], 1)
+        alerts = self.client.get("/api/alerts").json["items"]
+        self.assertTrue(all(a["method"] == "isolation_forest" for a in alerts))
+
+        fc = self.client.get("/api/forecast?model=ml&horizonHours=48")
+        self.assertEqual(fc.status_code, 200)
+        self.assertEqual(fc.json["model"], "hist_gradient_boosting")
+        self.assertEqual(len(fc.json["forecast"]), 48)
+        self.assertIn("lower", fc.json["forecast"][0])
+        self.assertIn("upper", fc.json["forecast"][0])
+        self.assertIsNotNone(fc.json["metrics"]["mae"])
+
+        ev = self.client.get("/api/evaluation")
+        self.assertEqual(ev.status_code, 200)
+        self.assertTrue(ev.json["mlAvailable"])
+        self.assertIsNotNone(ev.json["isolationForest"])
+        self.assertIn("f1", ev.json["isolationForest"])
+
+    def test_ai_explanations_cache_and_fallback(self):
+        from unittest.mock import patch
+
+        self.assertEqual(self.client.post("/api/demo/reset").status_code, 200)
+        status = self.client.get("/api/ai/status")
+        self.assertEqual(status.status_code, 200)
+        self.assertIn("configured", status.json)
+        self.assertIn("model", status.json)
+
+        alert_id = self.client.get("/api/alerts").json["items"][0]["id"]
+        mock_ai = {
+            "summary": "Mocked Cloudflare Workers AI explanation.",
+            "likelyCauses": ["After-hours HVAC left running."],
+            "checks": ["Inspect plant room timer."],
+            "priorityNote": "High priority verification.",
+            "provider": "cloudflare-workers-ai",
+            "model": "@cf/meta/llama-3.1-8b-instruct-fast",
+            "cached": False,
+            "latencyMs": 321,
+        }
+        with patch("ai_service.explain_alert", return_value=mock_ai) as mock_fn:
+            first = self.client.post(f"/api/ai/explain-alert/{alert_id}")
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json["provider"], "cloudflare-workers-ai")
+            self.assertFalse(first.json["cached"])
+            self.assertEqual(mock_fn.call_count, 1)
+
+            # Second request must come straight from DB cache without re-calling Worker
+            second = self.client.post(f"/api/ai/explain-alert/{alert_id}")
+            self.assertEqual(second.status_code, 200)
+            self.assertTrue(second.json["cached"])
+            self.assertEqual(mock_fn.call_count, 1)
+
+            # refresh=true bypasses cache
+            refreshed = self.client.post(f"/api/ai/explain-alert/{alert_id}?refresh=true")
+            self.assertEqual(refreshed.status_code, 200)
+            self.assertFalse(refreshed.json["cached"])
+            self.assertEqual(mock_fn.call_count, 2)
+
+        # Fallback path when Worker is unconfigured
+        with patch.dict("os.environ", {"CF_AI_URL": "", "CF_AI_KEY": ""}):
+            fb = self.client.get("/api/ai/summary?building=all&range=all")
+            self.assertEqual(fb.status_code, 200)
+            self.assertEqual(fb.json["provider"], "rule-based-fallback")
+            self.assertIn("headline", fb.json)
+
 
 if __name__ == "__main__":
     unittest.main()

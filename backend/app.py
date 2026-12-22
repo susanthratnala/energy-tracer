@@ -20,11 +20,17 @@ from typing import Any
 
 from flask import Flask, Response, jsonify, redirect, request
 
+import ai_service
 import analytics
 import db
 import demo_data
 from docs_ui import render_docs_html
 from openapi_spec import OPENAPI_SPEC
+
+try:
+    import ml_engine
+except ImportError:
+    ml_engine = None  # type: ignore[assignment]
 
 try:
     from dotenv import load_dotenv
@@ -191,8 +197,20 @@ def create_app(db_path: str | None = None) -> Flask:
                 "version": "2.0.0",
                 "storage": db.storage_backend(flask_app.config["WATTWATCH_DB_PATH"]),
                 "hasDataset": dataset is not None,
+                "mlAvailable": ml_engine is not None,
+                "aiConfigured": ai_service.is_configured(),
             }
         )
+
+    @flask_app.get("/api/ai/status")
+    def get_ai_status():
+        return jsonify(ai_service.ai_status())
+
+    @flask_app.get("/api/ml/status")
+    def get_ml_status():
+        if ml_engine is None:
+            return jsonify({"available": False, "sklearnVersion": None, "numpyVersion": None, "models": []})
+        return jsonify(ml_engine.ml_status())
 
     @flask_app.get("/api/openapi.json")
     def openapi():
@@ -276,6 +294,7 @@ def create_app(db_path: str | None = None) -> Flask:
         with get_conn() as conn:
             # Keep one active dataset so alert IDs (WW-001...) never collide across imports.
             conn.execute("DELETE FROM datasets")
+            conn.execute("DELETE FROM ai_explanations")
             if reset_inspections:
                 conn.execute("DELETE FROM inspections")
                 conn.execute("DELETE FROM activity_logs")
@@ -380,6 +399,7 @@ def create_app(db_path: str | None = None) -> Flask:
         clear_inspections = request.args.get("clearInspections", "false").lower() in ("1", "true", "yes")
         with get_conn() as conn:
             conn.execute("DELETE FROM datasets")
+            conn.execute("DELETE FROM ai_explanations")
             if clear_inspections:
                 conn.execute("DELETE FROM inspections")
             db.log_activity(conn, "Active dataset cleared", "data", now_ms())
@@ -400,6 +420,7 @@ def create_app(db_path: str | None = None) -> Flask:
 
         with get_conn() as conn:
             conn.execute("DELETE FROM datasets")
+            conn.execute("DELETE FROM ai_explanations")
             conn.execute("DELETE FROM inspections")
             conn.execute("DELETE FROM activity_logs")
             conn.execute(
@@ -746,6 +767,10 @@ def create_app(db_path: str | None = None) -> Flask:
 
     @flask_app.post("/api/analysis/run")
     def analysis_stored():
+        method = request.args.get("method", "rule").lower()
+        contamination = request.args.get("contamination", 0.05, type=float)
+        if method == "isolation_forest" and ml_engine is None:
+            return api_error("scikit-learn is not installed. Run: py -m pip install -r backend/requirements.txt", 503)
         with get_conn() as conn:
             dataset = db.current_dataset(conn)
             if not dataset:
@@ -771,7 +796,11 @@ def create_app(db_path: str | None = None) -> Flask:
                 )
             }
             started = time.perf_counter()
-            analyzed = analytics.analyze_readings(raw_readings)
+            analyzed = (
+                ml_engine.detect_anomalies_ml(raw_readings, contamination=contamination)
+                if method == "isolation_forest" and ml_engine is not None
+                else analytics.analyze_readings(raw_readings)
+            )
             duration_ms = (time.perf_counter() - started) * 1000
             ts_ms = now_ms()
 
@@ -804,7 +833,7 @@ def create_app(db_path: str | None = None) -> Flask:
             alerts, summary = persist_analysis(conn, dataset_id, analyzed, previous_statuses, duration_ms, ts_ms)
             db.log_activity(
                 conn,
-                f"Anomaly analysis completed: {len(alerts)} alerts from {len(analyzed):,} readings",
+                f"Anomaly analysis completed ({'Isolation Forest ML' if method == 'isolation_forest' else 'rule-based'}): {len(alerts)} alerts from {len(analyzed):,} readings",
                 "analysis",
                 ts_ms,
             )
@@ -1285,14 +1314,38 @@ def create_app(db_path: str | None = None) -> Flask:
     def get_forecast():
         building = request.args.get("building", "all")
         range_key = request.args.get("range", "all")
+        model_mode = request.args.get("model", "profile").lower()
         horizon = min(max(request.args.get("horizonHours", 168, type=int), 1), 24 * 31)
+        if model_mode == "ml" and ml_engine is None:
+            return api_error("scikit-learn is not installed. Run: py -m pip install -r backend/requirements.txt", 503)
         with get_conn() as conn:
             dataset, readings, _alerts, latest = load_stored_context(conn)
             settings = db.get_planning_settings(conn)
         if not dataset:
-            return jsonify({"forecast": [], "dailyForecast": [], "weekTotal": 0, "averageSamples": 0, "bill": analytics.project_bill(0, settings["tariff"], settings["fixedCharge"]), "settings": settings})
+            return jsonify({"model": model_mode, "forecast": [], "dailyForecast": [], "weekTotal": 0, "averageSamples": 0, "metrics": None, "bill": analytics.project_bill(0, settings["tariff"], settings["fixedCharge"]), "settings": settings})
         from_ms = analytics.range_start_ms(range_key, latest)
         selected = analytics.filter_rows(readings, building, from_ms)
+        if model_mode == "ml" and ml_engine is not None:
+            ml_res = ml_engine.forecast_demand_ml(selected, horizon)
+            points = ml_res["forecast"]
+            daily = ml_res["dailyForecast"]
+            month_kwh = (
+                analytics.round_to((sum(p["kwh"] for p in daily) / len(daily)) * 30, 1)
+                if daily
+                else 0.0
+            )
+            return jsonify(
+                {
+                    "model": ml_res["model"],
+                    "forecast": points,
+                    "dailyForecast": daily,
+                    "weekTotal": ml_res["weekTotal"],
+                    "averageSamples": ml_res["averageSamples"],
+                    "metrics": ml_res["metrics"],
+                    "bill": analytics.project_bill(month_kwh, settings["tariff"], settings["fixedCharge"]),
+                    "settings": settings,
+                }
+            )
         points = analytics.forecast_demand(selected, horizon)
         daily = analytics.daily_forecast(points)
         month_kwh = (
@@ -1307,10 +1360,12 @@ def create_app(db_path: str | None = None) -> Flask:
         )
         return jsonify(
             {
+                "model": "profile",
                 "forecast": points,
                 "dailyForecast": daily,
                 "weekTotal": analytics.round_to(sum(p["kwh"] for p in daily), 1),
                 "averageSamples": avg_samples,
+                "metrics": None,
                 "bill": analytics.project_bill(month_kwh, settings["tariff"], settings["fixedCharge"]),
                 "settings": settings,
             }
@@ -1351,6 +1406,129 @@ def create_app(db_path: str | None = None) -> Flask:
                 )
             ]
         return jsonify({"items": items})
+
+    @flask_app.post("/api/ai/explain-alert/<alert_id>")
+    def ai_explain_alert(alert_id: str):
+        refresh = request.args.get("refresh", "false").lower() in ("1", "true", "yes")
+        with get_conn() as conn:
+            dataset = db.current_dataset(conn)
+            if not dataset:
+                return api_error("No active dataset.", 404)
+            cache_key = f"alert:{dataset['id']}:{alert_id}"
+            if not refresh:
+                cached_row = conn.execute(
+                    "SELECT * FROM ai_explanations WHERE cache_key = ?", (cache_key,)
+                ).fetchone()
+                if cached_row:
+                    cached = json.loads(cached_row["response_json"])
+                    return jsonify({**cached, "cached": True})
+            alert_row = conn.execute(
+                "SELECT * FROM alerts WHERE id = ? AND dataset_id = ?", (alert_id, dataset["id"])
+            ).fetchone()
+            if not alert_row:
+                return api_error("Alert not found.", 404)
+            alert = db.row_to_alert(alert_row)
+            alert["timestamp"] = analytics.fmt_timestamp(alert["t"])
+            window_rows = conn.execute(
+                "SELECT kwh, expected FROM readings WHERE dataset_id = ? AND building = ? AND t_ms BETWEEN ? AND ?",
+                (dataset["id"], alert["building"], alert["t"] - analytics.DAY_MS, alert["t"] + analytics.DAY_MS),
+            ).fetchall()
+            window_stats = None
+            if window_rows:
+                vals = [float(r["kwh"]) for r in window_rows]
+                window_stats = {
+                    "minKwh": analytics.round_to(min(vals), 1),
+                    "maxKwh": analytics.round_to(max(vals), 1),
+                    "avgKwh": analytics.round_to(sum(vals) / len(vals), 1),
+                }
+            result = ai_service.explain_alert(alert, window_stats)
+            if result.get("provider") == "cloudflare-workers-ai":
+                conn.execute(
+                    """
+                    INSERT INTO ai_explanations (cache_key, kind, model, provider, response_json, latency_ms, created_at)
+                    VALUES (?, 'alert', ?, ?, ?, ?, ?)
+                    ON CONFLICT(cache_key) DO UPDATE SET
+                        model = excluded.model,
+                        provider = excluded.provider,
+                        response_json = excluded.response_json,
+                        latency_ms = excluded.latency_ms,
+                        created_at = excluded.created_at
+                    """,
+                    (
+                        cache_key,
+                        result["model"],
+                        result["provider"],
+                        json.dumps(result),
+                        int(result.get("latencyMs", 0)),
+                        now_ms(),
+                    ),
+                )
+                conn.commit()
+        return jsonify(result)
+
+    @flask_app.get("/api/ai/summary")
+    def ai_executive_summary():
+        building = request.args.get("building", "all")
+        range_key = request.args.get("range", "7d")
+        refresh = request.args.get("refresh", "false").lower() in ("1", "true", "yes")
+        with get_conn() as conn:
+            dataset, readings, alerts, latest = load_stored_context(conn)
+            if not dataset:
+                return api_error("No active dataset.", 404)
+            cache_key = f"summary:{dataset['id']}:{building}:{range_key}"
+            if not refresh:
+                cached_row = conn.execute(
+                    "SELECT * FROM ai_explanations WHERE cache_key = ?", (cache_key,)
+                ).fetchone()
+                if cached_row:
+                    cached = json.loads(cached_row["response_json"])
+                    return jsonify({**cached, "cached": True})
+            from_ms = analytics.range_start_ms(range_key, latest)
+            rows = analytics.filter_rows(readings, building, from_ms)
+            scoped_alerts = analytics.filter_rows(alerts, building, from_ms)
+            top_alerts = sorted(scoped_alerts, key=lambda a: a["deviation"], reverse=True)[:4]
+            context = {
+                "buildingLabel": "All buildings" if building == "all" else building,
+                "rangeLabel": analytics.RANGE_LABEL.get(range_key, "All data"),
+                "kpis": analytics.compute_kpis(rows, scoped_alerts),
+                "severityCounts": analytics.severity_counts(scoped_alerts),
+                "openAlerts": sum(1 for a in scoped_alerts if a["status"] == "Open"),
+                "topAlerts": [
+                    {
+                        "id": a["id"],
+                        "building": a["building"],
+                        "deviation": a["deviation"],
+                        "excess": a["excess"],
+                        "severity": a["severity"],
+                        "night": a["night"],
+                    }
+                    for a in top_alerts
+                ],
+            }
+            result = ai_service.generate_executive_summary(context)
+            if result.get("provider") == "cloudflare-workers-ai":
+                conn.execute(
+                    """
+                    INSERT INTO ai_explanations (cache_key, kind, model, provider, response_json, latency_ms, created_at)
+                    VALUES (?, 'summary', ?, ?, ?, ?, ?)
+                    ON CONFLICT(cache_key) DO UPDATE SET
+                        model = excluded.model,
+                        provider = excluded.provider,
+                        response_json = excluded.response_json,
+                        latency_ms = excluded.latency_ms,
+                        created_at = excluded.created_at
+                    """,
+                    (
+                        cache_key,
+                        result["model"],
+                        result["provider"],
+                        json.dumps(result),
+                        int(result.get("latencyMs", 0)),
+                        now_ms(),
+                    ),
+                )
+                conn.commit()
+        return jsonify(result)
 
     @flask_app.get("/api/evaluation")
     def evaluation():

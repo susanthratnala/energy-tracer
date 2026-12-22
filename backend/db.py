@@ -175,6 +175,16 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at BIGINT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ai_explanations (
+    cache_key TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    model TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL
+);
 """
 
 SCHEMA_SQL = """
@@ -327,6 +337,16 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ai_explanations (
+    cache_key TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    model TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
 );
 """
 

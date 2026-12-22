@@ -53,7 +53,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 10_000): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 30_000): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const token = getStoredToken();
@@ -101,6 +101,39 @@ export interface HealthResponse {
   version: string;
   storage: string;
   hasDataset: boolean;
+  mlAvailable?: boolean;
+  aiConfigured?: boolean;
+}
+
+export interface AiAlertExplanation {
+  summary: string;
+  likelyCauses: string[];
+  checks: string[];
+  priorityNote: string;
+  provider: "cloudflare-workers-ai" | "rule-based-fallback" | string;
+  model: string;
+  cached: boolean;
+  latencyMs: number;
+  fallbackReason?: string;
+}
+
+export interface AiSummaryResponse {
+  headline: string;
+  summary: string;
+  topDrivers: string[];
+  nextActions: string[];
+  provider: "cloudflare-workers-ai" | "rule-based-fallback" | string;
+  model: string;
+  cached: boolean;
+  latencyMs: number;
+  fallbackReason?: string;
+}
+
+export interface MlStatusResponse {
+  available: boolean;
+  sklearnVersion: string | null;
+  numpyVersion: string | null;
+  models: { id: string; name: string; task: string; features: string[] }[];
 }
 
 export interface CurrentDatasetResponse {
@@ -170,10 +203,12 @@ export interface AnalyticsResponse {
 }
 
 export interface ForecastResponse {
-  forecast: ForecastPoint[];
-  dailyForecast: DailyForecast[];
+  model?: "profile" | "hist_gradient_boosting" | "profile_fallback" | string;
+  forecast: (ForecastPoint & { lower?: number; upper?: number })[];
+  dailyForecast: (DailyForecast & { lower?: number; upper?: number })[];
   weekTotal: number;
   averageSamples: number;
+  metrics?: { mae: number; residualStd: number; trainingSamples: number } | null;
   bill: BillProjection;
   settings: PlanningSettings;
 }
@@ -223,7 +258,7 @@ export const api = {
     `${getApiBaseUrl()}/api/alerts/export.csv${qs(params)}`,
   inspectionsExportUrl: () => `${getApiBaseUrl()}/api/inspections/export.csv`,
 
-  async health(timeoutMs = 1500): Promise<HealthResponse> {
+  async health(timeoutMs = 8000): Promise<HealthResponse> {
     return request<HealthResponse>("/api/health", { method: "GET" }, timeoutMs);
   },
 
@@ -278,20 +313,30 @@ export const api = {
     source: "demo" | "upload";
     resetInspections?: boolean;
   }): Promise<ImportDatasetResponse> {
-    return request<ImportDatasetResponse>("/api/datasets/import", {
-      method: "POST",
-      body: JSON.stringify(params),
-    });
+    return request<ImportDatasetResponse>(
+      "/api/datasets/import",
+      {
+        method: "POST",
+        body: JSON.stringify(params),
+      },
+      60_000,
+    );
   },
 
   async resetDemo(): Promise<DemoResetResponse> {
-    return request<DemoResetResponse>("/api/demo/reset", { method: "POST" });
+    return request<DemoResetResponse>("/api/demo/reset", { method: "POST" }, 60_000);
   },
 
-  async runAnalysis(): Promise<{ summary: AnalysisSummary; alertCount: number }> {
-    return request<{ summary: AnalysisSummary; alertCount: number }>("/api/analysis/run", {
-      method: "POST",
-    });
+  async runAnalysis(method: "rule" | "isolation_forest" = "rule", contamination = 0.05): Promise<{ summary: AnalysisSummary; alertCount: number }> {
+    return request<{ summary: AnalysisSummary; alertCount: number }>(
+      `/api/analysis/run${qs({ method, ...(method === "isolation_forest" ? { contamination } : {}) })}`,
+      { method: "POST" },
+      60_000,
+    );
+  },
+
+  async mlStatus(): Promise<MlStatusResponse> {
+    return request<MlStatusResponse>("/api/ml/status");
   },
 
   async overview(building: string, range: RangeKey): Promise<OverviewResponse> {
@@ -302,8 +347,8 @@ export const api = {
     return request<AnalyticsResponse>(`/api/analytics${qs({ building, range, grain })}`);
   },
 
-  async forecast(building: string, range: RangeKey, horizonHours = 168): Promise<ForecastResponse> {
-    return request<ForecastResponse>(`/api/forecast${qs({ building, range, horizonHours })}`);
+  async forecast(building: string, range: RangeKey, horizonHours = 168, model: "profile" | "ml" = "profile"): Promise<ForecastResponse> {
+    return request<ForecastResponse>(`/api/forecast${qs({ building, range, horizonHours, model })}`);
   },
 
   async sustainability(building: string, range: RangeKey): Promise<SustainabilityResponse> {
@@ -399,6 +444,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ actual, expected, tariff }),
     });
+  },
+
+  async explainAlert(id: string, refresh = false): Promise<AiAlertExplanation> {
+    return request<AiAlertExplanation>(
+      `/api/ai/explain-alert/${encodeURIComponent(id)}${qs({ refresh: refresh ? "true" : undefined })}`,
+      { method: "POST" },
+      35_000,
+    );
+  },
+
+  async aiSummary(building: string, range: RangeKey, refresh = false): Promise<AiSummaryResponse> {
+    return request<AiSummaryResponse>(
+      `/api/ai/summary${qs({ building, range, refresh: refresh ? "true" : undefined })}`,
+      { method: "GET" },
+      35_000,
+    );
   },
 
   async loadSnapshot(): Promise<SnapshotPayload> {

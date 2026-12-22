@@ -3,6 +3,7 @@ import { Check, Loader2, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useWW } from "@/lib/wattwatch/store";
 import type { AnalysisSummary } from "@/lib/wattwatch/types";
 import { SEVERITIES } from "@/lib/wattwatch/types";
@@ -52,11 +53,29 @@ export function useAnalysisRun() {
 }
 
 export function RunAnalysisButton({ run, phase }: Pick<ReturnType<typeof useAnalysisRun>, "run" | "phase">) {
+  const { backendMode, mlAvailable, analysisMethod, setAnalysisMethod } = useWW();
   return (
-    <Button onClick={() => void run()} disabled={phase === "running"}>
-      {phase === "running" ? <Loader2 className="animate-spin" /> : <Play />}
-      {phase === "running" ? "Analysing…" : "Run Anomaly Analysis"}
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      {backendMode === "api" && mlAvailable ? (
+        <Select
+          value={analysisMethod}
+          onValueChange={(v) => setAnalysisMethod(v as "rule" | "isolation_forest")}
+          disabled={phase === "running"}
+        >
+          <SelectTrigger aria-label="Detection method" className="h-9 w-48 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="rule">Rule-based (Median)</SelectItem>
+            <SelectItem value="isolation_forest">Isolation Forest (ML)</SelectItem>
+          </SelectContent>
+        </Select>
+      ) : null}
+      <Button onClick={() => void run()} disabled={phase === "running"}>
+        {phase === "running" ? <Loader2 className="animate-spin" /> : <Play />}
+        {phase === "running" ? "Analysing…" : "Run Anomaly Analysis"}
+      </Button>
+    </div>
   );
 }
 

@@ -106,9 +106,11 @@ const DEGREE: Record<Severity, string> = {
 };
 
 export const basisLabel = (method: BaselineMethod, t: number, count: number) =>
-  method === "comparable"
-    ? `median of the previous ${count} readings at the same hour on ${isWeekend(t) ? "weekend days" : "weekdays"}`
-    : `median of the ${count} readings immediately before`;
+  method === "isolation_forest"
+    ? `Isolation Forest ML score against a ${count}-reading rolling baseline`
+    : method === "comparable"
+      ? `median of the previous ${count} readings at the same hour on ${isWeekend(t) ? "weekend days" : "weekdays"}`
+      : `median of the ${count} readings immediately before`;
 
 /** Turns anomalous readings into alerts, keeping the status of alerts that already existed. */
 export function buildAlerts(analyzed: AnalyzedReading[], previous: Alert[]): Alert[] {

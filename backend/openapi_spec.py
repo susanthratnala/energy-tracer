@@ -75,6 +75,7 @@ OPENAPI_SPEC: dict[str, Any] = {
         {"name": "Recommendations", "description": "Rule-based investigation recommendations and statuses."},
         {"name": "Inspections", "description": "On-site inspection CRUD with exports and automatic alert status sync."},
         {"name": "Activity", "description": "Workspace audit/activity log."},
+        {"name": "AI", "description": "Cloudflare Workers AI alert explanations and executive summaries (with DB caching and rule-based fallback)."},
         {"name": "Utilities", "description": "Standalone evaluation and impact calculators."},
     ],
     "paths": {
@@ -82,9 +83,19 @@ OPENAPI_SPEC: dict[str, Any] = {
             "get": {
                 "tags": ["System"],
                 "operationId": "getHealth",
-                "summary": "Health and SQLite storage check",
+                "summary": "Health, storage backend, and ML availability check",
                 "responses": {
                     "200": _json_response("Service is healthy.", "#/components/schemas/HealthResponse")
+                },
+            }
+        },
+        "/api/ml/status": {
+            "get": {
+                "tags": ["Analysis"],
+                "operationId": "getMlStatus",
+                "summary": "Report local scikit-learn ML availability and loaded model definitions",
+                "responses": {
+                    "200": _json_response("ML engine metadata.", "#/components/schemas/MlStatusResponse")
                 },
             }
         },
@@ -354,10 +365,24 @@ OPENAPI_SPEC: dict[str, Any] = {
             "post": {
                 "tags": ["Analysis"],
                 "operationId": "runStoredAnalysis",
-                "summary": "Re-run anomaly detection on the stored dataset (preserves alert statuses)",
+                "summary": "Re-run anomaly detection on the stored dataset (rule-based or Isolation Forest ML)",
+                "parameters": [
+                    {
+                        "name": "method",
+                        "in": "query",
+                        "schema": {"type": "string", "enum": ["rule", "isolation_forest"], "default": "rule"},
+                    },
+                    {
+                        "name": "contamination",
+                        "in": "query",
+                        "description": "Expected outlier fraction for Isolation Forest (0.01–0.25).",
+                        "schema": {"type": "number", "minimum": 0.01, "maximum": 0.25, "default": 0.05},
+                    },
+                ],
                 "responses": {
                     "200": _json_response("Analysis summary.", "#/components/schemas/AnalysisRunResponse"),
                     "404": _err("No dataset imported yet."),
+                    "503": _err("scikit-learn is not installed."),
                 },
             }
         },
@@ -634,14 +659,16 @@ OPENAPI_SPEC: dict[str, Any] = {
             "get": {
                 "tags": ["Planning"],
                 "operationId": "getForecast",
-                "summary": "Demand forecast and projected 30-day bill from stored data",
+                "summary": "Demand forecast (profile or HistGradientBoosting ML) and projected 30-day bill",
                 "parameters": [
                     _query_building(),
                     _query_range("all"),
+                    {"name": "model", "in": "query", "schema": {"type": "string", "enum": ["profile", "ml"], "default": "profile"}},
                     {"name": "horizonHours", "in": "query", "description": "Forecast horizon in hours (1–744).", "schema": {"type": "integer", "minimum": 1, "maximum": 744, "default": 168}},
                 ],
                 "responses": {
-                    "200": _json_response("Forecast and bill projection.", "#/components/schemas/ForecastResponse")
+                    "200": _json_response("Forecast and bill projection.", "#/components/schemas/ForecastResponse"),
+                    "503": _err("scikit-learn is not installed."),
                 },
             }
         },
@@ -666,6 +693,47 @@ OPENAPI_SPEC: dict[str, Any] = {
                 ],
                 "responses": {
                     "200": _json_response("Activity items.", "#/components/schemas/ActivityResponse")
+                },
+            }
+        },
+        "/api/ai/status": {
+            "get": {
+                "tags": ["AI"],
+                "operationId": "getAiStatus",
+                "summary": "Check Cloudflare Workers AI configuration status (never returns secret keys)",
+                "responses": {
+                    "200": _json_response("AI status.", "#/components/schemas/AiStatusResponse")
+                },
+            }
+        },
+        "/api/ai/explain-alert/{alert_id}": {
+            "post": {
+                "tags": ["AI"],
+                "operationId": "explainAlertWithAi",
+                "summary": "Generate (or return cached) AI explanation and checklist for an alert",
+                "parameters": [
+                    {"name": "alert_id", "in": "path", "required": True, "schema": {"type": "string"}, "example": "WW-001"},
+                    {"name": "refresh", "in": "query", "schema": {"type": "boolean", "default": False}},
+                ],
+                "responses": {
+                    "200": _json_response("Structured AI explanation.", "#/components/schemas/AiAlertExplanation"),
+                    "404": _err("Alert or dataset not found."),
+                },
+            }
+        },
+        "/api/ai/summary": {
+            "get": {
+                "tags": ["AI"],
+                "operationId": "getAiExecutiveSummary",
+                "summary": "Generate (or return cached) AI executive energy summary for the selected scope",
+                "parameters": [
+                    _query_building(),
+                    _query_range("7d"),
+                    {"name": "refresh", "in": "query", "schema": {"type": "boolean", "default": False}},
+                ],
+                "responses": {
+                    "200": _json_response("Structured AI executive summary.", "#/components/schemas/AiSummaryResponse"),
+                    "404": _err("No active dataset."),
                 },
             }
         },
@@ -758,15 +826,63 @@ OPENAPI_SPEC: dict[str, Any] = {
             "AlertStatus": {"type": "string", "enum": ["Open", "Investigating", "Resolved"]},
             "InspectionStatus": {"type": "string", "enum": ["Open", "In Progress", "Resolved", "Not an Issue"]},
             "RecStatus": {"type": "string", "enum": ["Open", "In Review", "Completed", "Dismissed"]},
-            "BaselineMethod": {"type": "string", "enum": ["comparable", "sequential"]},
+            "BaselineMethod": {"type": "string", "enum": ["comparable", "sequential", "isolation_forest"]},
             "HealthResponse": {
                 "type": "object",
                 "properties": {
                     "status": {"type": "string", "example": "ok"},
                     "service": {"type": "string", "example": "wattwatch-flask-api"},
                     "version": {"type": "string", "example": "2.0.0"},
-                    "storage": {"type": "string", "example": "sqlite"},
+                    "storage": {"type": "string", "example": "postgres"},
                     "hasDataset": {"type": "boolean"},
+                    "mlAvailable": {"type": "boolean"},
+                    "aiConfigured": {"type": "boolean"},
+                },
+            },
+            "AiStatusResponse": {
+                "type": "object",
+                "properties": {
+                    "configured": {"type": "boolean"},
+                    "provider": {"type": "string"},
+                    "workerHost": {"type": "string", "nullable": True},
+                    "model": {"type": "string"},
+                },
+            },
+            "AiAlertExplanation": {
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string"},
+                    "likelyCauses": {"type": "array", "items": {"type": "string"}},
+                    "checks": {"type": "array", "items": {"type": "string"}},
+                    "priorityNote": {"type": "string"},
+                    "provider": {"type": "string"},
+                    "model": {"type": "string"},
+                    "cached": {"type": "boolean"},
+                    "latencyMs": {"type": "integer"},
+                    "fallbackReason": {"type": "string"},
+                },
+            },
+            "AiSummaryResponse": {
+                "type": "object",
+                "properties": {
+                    "headline": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "topDrivers": {"type": "array", "items": {"type": "string"}},
+                    "nextActions": {"type": "array", "items": {"type": "string"}},
+                    "provider": {"type": "string"},
+                    "model": {"type": "string"},
+                    "cached": {"type": "boolean"},
+                    "latencyMs": {"type": "integer"},
+                    "fallbackReason": {"type": "string"},
+                },
+            },
+            "MlStatusResponse": {
+                "type": "object",
+                "properties": {
+                    "available": {"type": "boolean"},
+                    "sklearnVersion": {"type": "string", "nullable": True},
+                    "numpyVersion": {"type": "string", "nullable": True},
+                    "models": {"type": "array", "items": {"type": "object"}},
                 },
             },
             "CsvRequest": {
@@ -1391,6 +1507,8 @@ OPENAPI_SPEC: dict[str, Any] = {
                     "thresholdValue": {"type": "number"},
                     "statistical": {"$ref": "#/components/schemas/EvaluationMetrics"},
                     "wattwatch": {"$ref": "#/components/schemas/EvaluationMetrics"},
+                    "isolationForest": {"$ref": "#/components/schemas/EvaluationMetrics", "nullable": True},
+                    "mlAvailable": {"type": "boolean"},
                 },
             },
         },

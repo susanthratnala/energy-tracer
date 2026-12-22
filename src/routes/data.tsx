@@ -166,7 +166,8 @@ function DataQualityBar({ s }: { s: ValidationSummary }) {
 }
 
 function DataManagement() {
-  const { state, buildings, latest, backendMode, importDataset, loadDemo } = useWW();
+  const { state, buildings, latest, backendMode, storageBackend, importDataset, loadDemo } = useWW();
+  const dbName = storageBackend === "postgres" ? "Supabase Postgres" : "SQLite";
   const history = useApiData(() => api.datasetHistory(10), [state.validation.fileName, state.lastAnalysisAt]);
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -332,12 +333,12 @@ function DataManagement() {
           title="Import meter data"
           description={
             backendMode === "api"
-              ? "Validated via Flask API and persisted to SQLite on import."
+              ? `Validated via Flask API and persisted to ${dbName} on import.`
               : "Validated locally in your browser (offline fallback mode)."
           }
           actions={
             <Badge variant={backendMode === "api" ? "default" : "secondary"} className="font-mono text-[10px]">
-              {backendMode === "api" ? "API · SQLite" : "Offline fallback"}
+              {backendMode === "api" ? `API · ${dbName}` : "Offline fallback"}
             </Badge>
           }
         >
@@ -700,7 +701,7 @@ function DataManagement() {
       </Panel>
 
       {history && history.items.length > 0 ? (
-        <Panel title="Import history" description="Recorded in SQLite across dataset replacements" bodyClassName="p-0">
+        <Panel title="Import history" description={`Recorded in ${dbName} across dataset replacements`} bodyClassName="p-0">
           <Table>
             <TableHeader>
               <TableRow>

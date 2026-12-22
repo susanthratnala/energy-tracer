@@ -57,9 +57,10 @@ function Results() {
   const remoteEval = useApiData(() => api.evaluation(), []);
   const localEval = useMemo(() => runEvaluation(), []);
   const r = remoteEval ?? localEval;
+  const ml = r.isolationForest ?? null;
   return (
     <>
-      <PageHeader title="Results & Evaluation" subtitle="How the demonstration detector compares with a simple threshold on labelled synthetic records." />
+      <PageHeader title="Results & Evaluation" subtitle="How the demonstration detector (and optional scikit-learn Isolation Forest ML) compare with a simple threshold on labelled synthetic records." />
       <Notice tone="warning">Evaluation results are based on synthetic demonstration data and do not represent real-world model performance.</Notice>
 
       <Panel title="Test set" description="Generated in the browser with a fixed seed each time this page opens">
@@ -82,13 +83,14 @@ function Results() {
         </dl>
       </Panel>
 
-      <Panel title="Detector comparison" description="Both detectors are scored on the same records" bodyClassName="p-0">
+      <Panel title="Detector comparison" description="All detectors are scored on the same labelled records" bodyClassName="p-0">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className="pl-5">Metric</TableHead>
-              <TableHead className="text-right">A. Simple Statistical Threshold Baseline</TableHead>
-              <TableHead className="pr-5 text-right">B. WattWatch Demonstration Detector</TableHead>
+              <TableHead className="text-right">A. Simple Statistical Threshold</TableHead>
+              <TableHead className={ml ? "text-right" : "pr-5 text-right"}>B. Rule-based Detector</TableHead>
+              {ml ? <TableHead className="pr-5 text-right">C. Isolation Forest (ML)</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -101,16 +103,18 @@ function Results() {
                   </span>
                 </TableCell>
                 <TableCell className="text-right font-mono">{row.get(r.statistical)}</TableCell>
-                <TableCell className="pr-5 text-right font-mono">{row.get(r.wattwatch)}</TableCell>
+                <TableCell className={ml ? "text-right font-mono" : "pr-5 text-right font-mono"}>{row.get(r.wattwatch)}</TableCell>
+                {ml ? <TableCell className="pr-5 text-right font-mono font-semibold text-primary">{row.get(ml)}</TableCell> : null}
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Matrix title="A. Simple Statistical Threshold Baseline" m={r.statistical} />
-        <Matrix title="B. WattWatch Demonstration Detector" m={r.wattwatch} />
+      <div className={ml ? "grid gap-4 lg:grid-cols-3" : "grid gap-4 lg:grid-cols-2"}>
+        <Matrix title="A. Simple Statistical Threshold" m={r.statistical} />
+        <Matrix title="B. Rule-based Detector" m={r.wattwatch} />
+        {ml ? <Matrix title="C. Isolation Forest (scikit-learn ML)" m={ml} /> : null}
       </div>
 
       <Panel title="How each detector works">

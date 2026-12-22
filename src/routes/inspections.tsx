@@ -28,7 +28,7 @@ export const Route = createFileRoute("/inspections")({
 });
 
 function Inspections() {
-  const { state, backendMode, updateInspection, deleteInspection } = useWW();
+  const { state, backendMode, storageBackend, updateInspection, deleteInspection } = useWW();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Inspection | null>(null);
   const [deleting, setDeleting] = useState<Inspection | null>(null);
@@ -85,7 +85,7 @@ function Inspections() {
         <KpiCard label="Resolved" value={String(count("Resolved"))} hint={`${count("Not an Issue")} closed as not an issue`} icon={CheckCircle2} tone="primary" />
       </div>
 
-      <Panel title="All inspections" description={backendMode === "api" ? "Saved in SQLite via Flask API" : "Saved in this browser"} bodyClassName="p-0">
+      <Panel title="All inspections" description={backendMode === "api" ? `Saved in ${storageBackend === "postgres" ? "Supabase Postgres" : "SQLite"} via Flask API` : "Saved in this browser"} bodyClassName="p-0">
         {list.length === 0 ? (
           <div className="p-5">
             <EmptyState title="No inspections yet" text="Create one from an alert or a recommendation, or start a new inspection here." />

@@ -304,6 +304,8 @@ def is_anomaly(label: str) -> bool:
 
 
 def basis_label(method: str, t_ms: int, count: int) -> str:
+    if method == "isolation_forest":
+        return f"Isolation Forest multivariate score against a {count}-reading rolling baseline"
     if method == "comparable":
         day_kind = "weekend days" if is_weekend(t_ms) else "weekdays"
         return f"median of the previous {count} readings at the same hour on {day_kind}"
@@ -968,6 +970,14 @@ def run_evaluation() -> dict[str, Any]:
         tally(stat_c, row["kwh"] > limit, truth)
         tally(ww_c, is_anomaly(row["severity"]), truth)
 
+    isolation_forest: dict[str, int | float | None] | None = None
+    try:
+        from ml_engine import evaluate_isolation_forest
+
+        isolation_forest = evaluate_isolation_forest(readings, labels)
+    except ImportError:
+        isolation_forest = None
+
     return {
         "records": records,
         "excluded": len(analyzed) - records,
@@ -975,6 +985,8 @@ def run_evaluation() -> dict[str, Any]:
         "thresholdValue": round_to(limit, 2),
         "statistical": metrics_from(stat_c),
         "wattwatch": metrics_from(ww_c),
+        "isolationForest": isolation_forest,
+        "mlAvailable": isolation_forest is not None,
     }
 
 

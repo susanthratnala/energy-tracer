@@ -4,7 +4,7 @@ export type AlertStatus = "Open" | "Investigating" | "Resolved";
 export type InspectionStatus = "Open" | "In Progress" | "Resolved" | "Not an Issue";
 export type RecStatus = "Open" | "In Review" | "Completed" | "Dismissed";
 export type RangeKey = "24h" | "7d" | "30d" | "all";
-export type BaselineMethod = "comparable" | "sequential";
+export type BaselineMethod = "comparable" | "sequential" | "isolation_forest";
 
 export interface Reading {
   /** Wall-clock timestamp stored as UTC milliseconds (no time-zone conversion). */

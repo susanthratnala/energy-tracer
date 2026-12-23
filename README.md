@@ -28,7 +28,6 @@
 flowchart LR
     U["User Browser"] --> FE["React + TanStack Start (Vercel)"]
     FE -- "HTTPS REST API" --> BE["Flask + Gunicorn (Render)"]
-    FE -. "Auto-fallback if offline" .-> LS["Built-in Mock Data + localStorage"]
     BE --> DB["Supabase PostgreSQL (SQLite fallback)"]
     BE --> ML["Local scikit-learn ML Engine"]
     BE --> AI["Cloudflare Workers AI (Llama 3.1 8B)"]
